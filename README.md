@@ -5,7 +5,8 @@ agents. This package provides `KeenableToolSpec`, a LlamaIndex tool spec with
 two tools, `search` and `fetch`, usable from any LlamaIndex agent.
 
 **Keyless by default**: with no API key the keyless public endpoints are used.
-Provide a key to use the authenticated endpoints (for higher rate limits).
+Provide a key to use the authenticated endpoints; a key lifts the keyless
+hourly cap.
 
 ## Install
 
@@ -35,12 +36,17 @@ page = keenable_tool.fetch(docs[0].metadata["url"])
 print(page[0].text)
 ```
 
-`search` accepts optional per-query filters (`site`, `published_after/before`,
-`acquired_after/before`, `mode`, `objective`) and returns one `Document` per result.
+`search` accepts optional per-query filters (`site`, `exclude_domains`,
+`published_after/before`, `acquired_after/before`, `query_time`, `max_results`,
+`mode`, `objective`) and returns one `Document` per result. `max_results` is 1 to 50
+(default 10; set a default for every call with `KeenableToolSpec(max_results=...)`).
+`exclude_domains` drops each listed domain and its subdomains. `published_after/before`
+take `YYYY-MM-DD`, an ISO 8601 timestamp or a relative offset such as `7d`; use
+`published_after` for recent results. `query_time` (same formats) searches the index
+as it stood at that moment, leaving out pages indexed later; it is not a recency filter.
 `objective` (optional, at most 1,000 characters) says what the search is for (what the
 query leaves out, what earlier searches found); pass it for multi-step or ambiguous questions; blank values are not sent. Keenable ranks results by `query` and `objective` together; retrieval reads only `query`, so put the words that matter in `query`. `fetch`
-returns the page's main content as markdown. There is no `max_results` argument:
-the API returns a fixed-size result set as-is.
+returns the page's main content as markdown.
 
 ## Configuration
 
