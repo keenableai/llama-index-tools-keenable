@@ -304,6 +304,89 @@ def test_search_objective_at_limit_sent(monkeypatch):
     assert len(_Recorder.last["json"]["objective"]) == 1000
 
 
+def test_search_new_filters_sent_when_set(monkeypatch):
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    KeenableToolSpec().search(
+        "q",
+        max_results=3,
+        exclude_domains=[" github.com ", "", "pinterest.com"],
+        query_time=" 2026-06-01 ",
+    )
+    sent = _Recorder.last["json"]
+    assert sent["max_results"] == 3
+    assert sent["exclude_domains"] == ["github.com", "pinterest.com"]
+    assert sent["query_time"] == "2026-06-01"
+
+
+def test_search_new_filters_omitted_when_unset(monkeypatch):
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    KeenableToolSpec().search("q")
+    sent = _Recorder.last["json"]
+    for field in ("max_results", "exclude_domains", "query_time"):
+        assert field not in sent
+
+
+@pytest.mark.parametrize(
+    ("exclude_domains", "query_time"),
+    [([], ""), (["", "  "], "   "), (None, None)],
+)
+def test_search_blank_new_filters_not_sent(monkeypatch, exclude_domains, query_time):
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    KeenableToolSpec().search(
+        "q", exclude_domains=exclude_domains, query_time=query_time
+    )
+    sent = _Recorder.last["json"]
+    assert "exclude_domains" not in sent
+    assert "query_time" not in sent
+
+
+def test_search_exclude_domains_single_string_wrapped(monkeypatch):
+    # A bare string must not be split into characters.
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    KeenableToolSpec().search("q", exclude_domains="github.com")
+    assert _Recorder.last["json"]["exclude_domains"] == ["github.com"]
+
+
+@pytest.mark.parametrize("value", [1, 50])
+def test_search_max_results_bounds_accepted(monkeypatch, value):
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    KeenableToolSpec().search("q", max_results=value)
+    assert _Recorder.last["json"]["max_results"] == value
+
+
+@pytest.mark.parametrize("value", [0, 51, -1, True, 2.5, "5"])
+def test_search_bad_max_results_rejected_before_request(monkeypatch, value):
+    _Recorder.last = {}
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    with pytest.raises(KeenableError, match="1 to 50"):
+        KeenableToolSpec().search("q", max_results=value)
+    assert _Recorder.last == {}
+
+
+def test_constructor_max_results_default_and_override(monkeypatch):
+    _patch(monkeypatch, _FakeResponse(json_body={"results": []}))
+    tool = KeenableToolSpec(max_results=5)
+    tool.search("q")
+    assert _Recorder.last["json"]["max_results"] == 5
+    tool.search("q", max_results=20)
+    assert _Recorder.last["json"]["max_results"] == 20
+
+
+@pytest.mark.parametrize("value", [0, 51])
+def test_constructor_bad_max_results_rejected(value):
+    with pytest.raises(KeenableError, match="1 to 50"):
+        KeenableToolSpec(max_results=value)
+
+
+def test_tool_schema_exposes_new_filters():
+    search_tool = next(
+        t for t in KeenableToolSpec().to_tool_list() if t.metadata.name == "search"
+    )
+    props = search_tool.metadata.get_parameters_dict()["properties"]
+    assert {"max_results", "exclude_domains", "query_time"} <= set(props)
+    assert "not a recency filter" in search_tool.metadata.description.lower()
+
+
 def test_search_text_prefers_snippet_over_empty_description(monkeypatch):
     """The API returns both fields, and `description` is usually the empty one.
 
